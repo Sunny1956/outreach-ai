@@ -9,12 +9,13 @@
     "forever": "node start-forever.js"
   },
   "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "csv-parse": "^5.5.6",
+    "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-session": "^1.18.0",
-    "bcryptjs": "^2.4.3",
+    "mongodb": "^7.9.1",
     "multer": "^2.0.1",
-    "nodemailer": "^6.9.13",
-    "csv-parse": "^5.5.6",
-    "dotenv": "^16.4.5"
+    "nodemailer": "^6.9.13"
   }
 }

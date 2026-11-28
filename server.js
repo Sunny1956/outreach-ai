@@ -119,7 +119,14 @@ app.use((req, res, next) => {
   next();
 });
 
+// Initialize DB (MongoDB or file) once before the first request
+app.use(async (req, res, next) => {
+  try { await db.initialize(); } catch (e) { console.error('DB init error:', e.message); }
+  next();
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
+
 
 // ---------- PUBLIC ROUTES ----------
 // Root → public landing page
