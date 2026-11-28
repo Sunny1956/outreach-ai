@@ -77,6 +77,9 @@
           </label>
         </div>
         <button class="btn btn-primary btn-block" type="submit" id="loginBtn">Log in</button>
+<div class="forgot-row" style="margin-top:8px; text-align:center;">
+  <a href="/reset" class="forgot-link" style="color:var(--amber); text-decoration:none; font-size:0.9rem;">Forgot password?</a>
+</div>
         <div class="error-msg" id="loginError"></div>
       </form>
 
@@ -540,7 +543,7 @@ function showOtpPanel(email, isDemo, demoOtp) {
 }
 
 function wireOtpInputs() {
-  const inputs = document.querySelectorAll('.otp-digit');
+  const inputs = document.querySelectorAll('#otpInputs .otp-digit');
   inputs.forEach((inp, i) => {
     inp.oninput = (e) => {
       const val = e.target.value.replace(/\D/g, '');
@@ -565,12 +568,12 @@ function wireOtpInputs() {
 }
 
 function getOtpValue() {
-  return Array.from({ length: 6 }, (_, i) => document.getElementById('otp' + i).value).join('');
+  return Array.from(document.querySelectorAll('#otpInputs .otp-digit'), inp => inp.value).join('');
 }
 
 function autoFillOtp() {
   if (!currentDemoOtp) return;
-  const inputs = document.querySelectorAll('.otp-digit');
+  const inputs = document.querySelectorAll('#otpInputs .otp-digit');
   [...currentDemoOtp].forEach((ch, i) => { if (inputs[i]) inputs[i].value = ch; });
   if (inputs[5]) inputs[5].focus();
   // Trigger submit after tiny delay so user sees the fill

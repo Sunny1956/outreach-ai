@@ -12,8 +12,10 @@ const crypto = require('crypto');
 
 const db = require('./src/db');
 const { requireLogin } = require('./src/auth');
+
 const mailer = require('./src/mailer');
 const social = require('./src/social');
+
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -68,6 +70,25 @@ function removeAuthCookie(res) {
   res.setHeader('Set-Cookie', `${AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
 }
 
+// Redirect middleware for HTML page routes (redirects to /login instead of returning JSON 401)
+function requireLoginPage(req, res, next) {
+  if (!req.session || !req.session.userId) {
+    // Check stateless auth cookie too (needed if session expired but cookie is still valid)
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies[AUTH_COOKIE_NAME];
+    if (token) {
+      const data = verifyAuthToken(token);
+      if (data && data.userId) {
+        if (!req.session) req.session = {};
+        req.session.userId = data.userId;
+        return next();
+      }
+    }
+    return res.redirect('/login');
+  }
+  next();
+}
+
 app.set('trust proxy', 1);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -109,8 +130,8 @@ app.get('/', (req, res) => {
 app.get('/login', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
-// Clean URL: /dashboard
-app.get('/dashboard', (req, res) => {
+// Clean URL: /dashboard (protected — redirect to /login if not authenticated)
+app.get('/dashboard', requireLoginPage, (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));
 });
 // Clean URL: /about
@@ -279,6 +300,8 @@ app.post('/api/auth/resend-otp', async (req, res) => {
 
 // ---------- login OTP store (email → { otp, userId, name, expiresAt, attempts }) ----------
 const loginOtpStore = new Map();
+// ---------- password reset OTP store (email → { otp, expiresAt, attempts })
+const resetOtpStore = new Map();
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
@@ -379,6 +402,86 @@ app.post('/api/auth/resend-login-otp', async (req, res) => {
     demoOtp: !process.env.SYSTEM_SMTP_USER ? newOtp : undefined
   });
 });
+
+// ---------- PASSWORD RESET ----------
+// Request password reset OTP
+app.post('/api/auth/request-reset', async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: 'Email is required.' });
+  const data = db.load();
+  const user = data.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+  if (!user) return res.status(404).json({ error: 'No user with that email.' });
+  // Rate limit: 60s cooldown
+  const existing = resetOtpStore.get(email.toLowerCase());
+  if (existing && (existing.expiresAt - 9 * 60 * 1000) > Date.now()) {
+    const waitSec = Math.ceil(((existing.expiresAt - 9 * 60 * 1000) - Date.now()) / 1000);
+    return res.status(429).json({ error: `Please wait ${waitSec}s before requesting another code.` });
+  }
+  const otp = generateOtp();
+  resetOtpStore.set(email.toLowerCase(), {
+    otp,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0,
+    userId: user.id,
+    name: user.name
+  });
+  try { await mailer.sendOtpEmail(email, otp, user.name); } catch (e) { console.error('Reset OTP email error:', e.message); }
+  res.json({ ok: true, demo: !process.env.SYSTEM_SMTP_USER, demoOtp: !process.env.SYSTEM_SMTP_USER ? otp : undefined });
+});
+
+// Verify reset OTP (step 2)
+app.post('/api/auth/verify-reset-otp', async (req, res) => {
+  const { email, otp } = req.body;
+  if (!email || !otp) return res.status(400).json({ error: 'Email and OTP are required.' });
+  const entry = resetOtpStore.get(email.toLowerCase());
+  if (!entry) return res.status(400).json({ error: 'No pending reset for this email.' });
+  if (Date.now() > entry.expiresAt) { resetOtpStore.delete(email.toLowerCase()); return res.status(400).json({ error: 'Code expired.' }); }
+  entry.attempts = (entry.attempts || 0) + 1;
+  if (entry.attempts > 5) { resetOtpStore.delete(email.toLowerCase()); return res.status(429).json({ error: 'Too many attempts.' }); }
+  if (String(otp).trim() !== String(entry.otp)) {
+    const remaining = 5 - entry.attempts;
+    return res.status(400).json({ error: `Incorrect code. ${remaining} attempts remaining.` });
+  }
+  res.json({ ok: true });
+});
+
+// Resend reset OTP
+app.post('/api/auth/resend-reset-otp', async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: 'Email is required.' });
+  const entry = resetOtpStore.get(email.toLowerCase());
+  if (!entry) return res.status(400).json({ error: 'No pending reset.' });
+  const sentAt = entry.expiresAt - 10 * 60 * 1000;
+  if (Date.now() - sentAt < 60 * 1000) { const waitSec = Math.ceil(60 - (Date.now() - sentAt) / 1000); return res.status(429).json({ error: `Please wait ${waitSec}s before resending.` }); }
+  const newOtp = generateOtp();
+  entry.otp = newOtp;
+  entry.expiresAt = Date.now() + 10 * 60 * 1000;
+  entry.attempts = 0;
+  resetOtpStore.set(email.toLowerCase(), entry);
+  try { await mailer.sendOtpEmail(email, newOtp, entry.name); } catch (e) { console.error('Resend reset OTP error:', e.message); }
+  res.json({ ok: true, demo: !process.env.SYSTEM_SMTP_USER, demoOtp: !process.env.SYSTEM_SMTP_USER ? newOtp : undefined });
+});
+
+// Reset password using verified OTP
+app.post('/api/auth/reset-password', async (req, res) => {
+  const { email, otp, newPassword } = req.body;
+  if (!email || !otp || !newPassword) return res.status(400).json({ error: 'Email, OTP and new password are required.' });
+  if (newPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  const entry = resetOtpStore.get(email.toLowerCase());
+  if (!entry) return res.status(400).json({ error: 'No pending reset.' });
+  if (Date.now() > entry.expiresAt) { resetOtpStore.delete(email.toLowerCase()); return res.status(400).json({ error: 'Code expired.' }); }
+  if (String(otp).trim() !== String(entry.otp)) { return res.status(400).json({ error: 'Invalid OTP.' }); }
+  const data = db.load();
+  const user = data.users.find(u => u.id === entry.userId);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  user.passwordHash = passwordHash;
+  db.save(data);
+  resetOtpStore.delete(email.toLowerCase());
+  res.json({ ok: true });
+});
+
+// LOGOUT
 
 
 app.post('/api/auth/logout', (req, res) => {
@@ -641,6 +744,8 @@ app.get('/api/dashboard/stats', requireLogin, (req, res) => {
     demoMode: social.DEMO_MODE
   });
 });
+
+app.get('/reset', (req, res) => res.sendFile(path.join(__dirname, 'public', 'reset.html')));
 
 if (require.main === module) {
   app.listen(PORT, () => {

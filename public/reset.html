@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Oureach.ai — Reset password</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="auth-shell">
+  <div class="auth-hero">
+    <a href="/" class="brand"><span class="dot"></span>oureach<span class="mono">.ai</span></a>
+    <div class="pulse-wrap">
+      <!-- reuse existing SVG for visual consistency -->
+      <svg class="pulse-node" width="360" height="360" viewBox="0 0 360 360">
+        <line class="spoke" x1="180" y1="180" x2="180" y2="40"/>
+        <line class="spoke" x1="180" y1="180" x2="308" y2="110"/>
+        <line class="spoke" x1="180" y1="180" x2="308" y2="250"/>
+        <line class="spoke" x1="180" y1="180" x2="180" y2="320"/>
+        <line class="spoke" x1="180" y1="180" x2="52" y2="180"/>
+        <circle class="pulse-ring r1" cx="180" cy="180" r="40"/>
+        <circle class="pulse-ring r2" cx="180" cy="180" r="40"/>
+        <circle class="pulse-ring r3" cx="180" cy="180" r="40"/>
+        <circle cx="180" cy="180" r="26" fill="#0B1220" stroke="#FFB020" stroke-width="2"/>
+        <text x="180" y="185" text-anchor="middle" font-family="Space Grotesk" font-size="11" fill="#FFB020" font-weight="700">YOU</text>
+        <g font-family="Space Grotesk" font-size="9" fill="#8C97AC" text-anchor="middle">
+          <circle cx="180" cy="40" r="16" fill="#1B2740" stroke="#263149"/>
+          <text x="180" y="44">✉</text>
+          <circle cx="308" cy="110" r="16" fill="#1B2740" stroke="#263149"/>
+          <text x="308" y="114">ig</text>
+          <circle cx="308" cy="250" r="16" fill="#1B2740" stroke="#263149"/>
+          <text x="308" y="254">f</text>
+          <circle cx="180" cy="320" r="16" fill="#1B2740" stroke="#263149"/>
+          <text x="180" y="324">𝕏</text>
+          <circle cx="52" cy="180" r="16" fill="#1B2740" stroke="#263149"/>
+          <text x="52" y="184">in</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="hero-copy">
+    <h1>Reset your password</h1>
+    <p>Enter your email below and we’ll send you a one‑time code to set a new password.</p>
+  </div>
+
+  <div class="auth-form-side">
+    <div class="auth-form-wrap">
+      <!-- Step 1 – request reset code -->
+      <form id="resetRequestForm" class="" autocomplete="on">
+        <div class="field">
+          <label for="resetEmail">Email</label>
+          <input type="email" id="resetEmail" name="email" required placeholder="you@company.com" autocomplete="username">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="resetRequestBtn">Send code</button>
+        <div class="error-msg" id="resetRequestError"></div>
+      </form>
+
+      <!-- Step 2 – verify OTP -->
+      <div id="resetOtpPanel" class="hidden">
+        <div class="otp-header">
+          <div class="otp-icon">🔐</div>
+          <h2 class="otp-title">Enter the code</h2>
+          <p class="otp-sub">We sent a 6‑digit code to<br><strong id="resetOtpEmailDisplay"></strong></p>
+        </div>
+        <div class="otp-demo-notice hidden" id="resetOtpDemoNotice">
+          <div class="otp-demo-head">
+            <span>⚡</span> <strong>Demo Mode OTP:</strong> <span id="resetDemoOtpValue" class="demo-otp-code"></span>
+            <button class="btn btn-ghost btn-sm btn-autofill" onclick="autoFillResetOtp()">Auto‑fill</button>
+          </div>
+        </div>
+        <div class="otp-inputs" id="resetOtpInputs">
+          <input class="otp-digit" type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" id="rotp0" aria-label="Code digit 1">
+          <input class="otp-digit" type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" id="rotp1" aria-label="Code digit 2">
+          <input class="otp-digit" type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" id="rotp2" aria-label="Code digit 3">
+          <input class="otp-digit" type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" id="rotp3" aria-label="Code digit 4">
+          <input class="otp-digit" type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" id="rotp4" aria-label="Code digit 5">
+          <input class="otp-digit" type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" id="rotp5" aria-label="Code digit 6">
+        </div>
+        <div class="otp-timer" id="resetOtpTimer">Code expires in <span id="resetOtpCountdown">10:00</span></div>
+        <div class="error-msg" id="resetOtpError"></div>
+        <button class="btn btn-primary btn-block" id="resetOtpVerifyBtn" onclick="submitResetOtp()">Verify code</button>
+        <div class="otp-footer-row">
+          <button class="btn-link" id="resetResendBtn" onclick="resendResetOtp()" disabled>Resend code (<span id="resetResendCountdown">60</span>s)</button>
+          <button class="btn-link" onclick="backToResetRequest()">← Back</button>
+        </div>
+      </div>
+
+      <!-- Step 3 – set new password -->
+      <div id="newPasswordPanel" class="hidden">
+        <div class="field">
+          <label for="newPassword">New password</label>
+          <input type="password" id="newPassword" name="newPassword" required placeholder="At least 6 characters" minlength="6" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary btn-block" id="setPasswordBtn" onclick="setNewPassword()">Set password</button>
+        <div class="error-msg" id="setPasswordError"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+let resetPendingEmail = '';
+let resetDemoOtp = '';
+let resetExpiresAt = 0;
+let resetOtpTimerInterval = null;
+let resetResendTimerInterval = null;
+
+// Request reset OTP
+document.getElementById('resetRequestForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('resetEmail').value.trim();
+  const err = document.getElementById('resetRequestError');
+  const btn = document.getElementById('resetRequestBtn');
+  err.textContent = '';
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/auth/request-reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const body = await res.json();
+    if (!res.ok) { err.textContent = body.error || 'Failed'; return; }
+    resetPendingEmail = email;
+    resetDemoOtp = body.demoOtp || '';
+    showResetOtpPanel(email, body.demo, body.demoOtp);
+  } catch (e) { err.textContent = 'Network error.'; }
+  finally { btn.disabled = false; btn.textContent = 'Send code'; }
+});
+
+function showResetOtpPanel(email, isDemo, demoOtp) {
+  document.getElementById('resetRequestForm').classList.add('hidden');
+  document.getElementById('resetOtpPanel').classList.remove('hidden');
+  document.getElementById('resetOtpEmailDisplay').textContent = email;
+  const notice = document.getElementById('resetOtpDemoNotice');
+  const val = document.getElementById('resetDemoOtpValue');
+  if (isDemo && demoOtp) { notice.classList.remove('hidden'); val.textContent = demoOtp; }
+  else { notice.classList.add('hidden'); val.textContent = ''; }
+  // clear inputs
+  for (let i = 0; i < 6; i++) document.getElementById('rotp' + i).value = '';
+  document.getElementById('rotp0').focus();
+  document.getElementById('resetOtpError').textContent = '';
+  resetExpiresAt = Date.now() + 10 * 60 * 1000;
+  clearInterval(resetOtpTimerInterval);
+  resetOtpTimerInterval = setInterval(updateResetOtpTimer, 1000);
+  updateResetOtpTimer();
+  startResetResendCountdown(60);
+  wireResetOtpInputs();
+}
+
+function wireResetOtpInputs() {
+  const inputs = document.querySelectorAll('#resetOtpInputs .otp-digit');
+  inputs.forEach((inp, i) => {
+    inp.oninput = (e) => {
+      const val = e.target.value.replace(/\D/g, '');
+      e.target.value = val;
+      if (val && i < inputs.length - 1) inputs[i + 1].focus();
+      if (getResetOtpValue().length === 6) submitResetOtp();
+    };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Backspace' && !inp.value && i > 0) { inputs[i - 1].focus(); inputs[i - 1].value = ''; }
+    };
+    inp.onpaste = (e) => {
+      e.preventDefault();
+      const paste = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '').slice(0,6);
+      [...paste].forEach((ch, j) => { if (inputs[j]) inputs[j].value = ch; });
+      if (inputs[paste.length-1]) inputs[paste.length-1].focus();
+      if (paste.length===6) submitResetOtp();
+    };
+  });
+}
+
+function getResetOtpValue(){
+  return Array.from({length:6},(_,i)=>document.getElementById('rotp'+i).value).join('');
+}
+
+function autoFillResetOtp(){
+  if(!resetDemoOtp) return;
+  const inputs = document.querySelectorAll('#resetOtpInputs .otp-digit');
+  [...resetDemoOtp].forEach((ch,i)=>{ if(inputs[i]) inputs[i].value=ch; });
+  if(inputs[5]) inputs[5].focus();
+  setTimeout(()=>submitResetOtp(),300);
+}
+
+function updateResetOtpTimer(){
+  const remaining = Math.max(0, resetExpiresAt - Date.now());
+  const m = Math.floor(remaining/60000);
+  const s = Math.floor((remaining%60000)/1000);
+  document.getElementById('resetOtpCountdown').textContent = `${m}:${String(s).padStart(2,'0')}`;
+  if (remaining===0){ clearInterval(resetOtpTimerInterval); document.getElementById('resetOtpError').textContent='Code expired.'; }
+}
+
+function startResetResendCountdown(seconds){
+  const btn = document.getElementById('resetResendBtn');
+  btn.disabled = true; let remaining = seconds; clearInterval(resetResendTimerInterval);
+  document.getElementById('resetResendCountdown').textContent = remaining;
+  resetResendTimerInterval = setInterval(()=>{ remaining--; document.getElementById('resetResendCountdown').textContent = remaining; if(remaining<=0){ clearInterval(resetResendTimerInterval); btn.disabled = false; btn.textContent='Resend code'; } },1000);
+}
+
+async function submitResetOtp(){
+  const otp = getResetOtpValue();
+  if (otp.length !==6) return;
+  const err = document.getElementById('resetOtpError');
+  const btn = document.getElementById('resetOtpVerifyBtn');
+  err.textContent=''; btn.disabled=true; btn.textContent='Verifying…';
+  try {
+    const res = await fetch('/api/auth/verify-reset-otp', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:resetPendingEmail, otp})});
+    const body = await res.json();
+    if (!res.ok){ err.textContent = body.error || 'Invalid code'; btn.textContent='Verify code'; btn.disabled=false; return; }
+    // success – move to new password panel
+    document.getElementById('resetOtpPanel').classList.add('hidden');
+    document.getElementById('newPasswordPanel').classList.remove('hidden');
+  } catch(e){ err.textContent='Network error.'; }
+  finally { if (btn.textContent !== 'Verify code') btn.textContent='Verify code'; btn.disabled=false; }
+}
+
+async function resendResetOtp(){
+  const err = document.getElementById('resetOtpError'); err.textContent='';
+  try {
+    const res = await fetch('/api/auth/resend-reset-otp', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:resetPendingEmail})});
+    const body = await res.json();
+    if (!res.ok){ err.textContent = body.error; return; }
+    resetExpiresAt = Date.now() + 10*60*1000;
+    clearInterval(resetOtpTimerInterval);
+    resetOtpTimerInterval = setInterval(updateResetOtpTimer,1000);
+    startResetResendCountdown(60);
+    if(body.demo && body.demoOtp){ resetDemoOtp = body.demoOtp; document.getElementById('resetOtpDemoNotice').classList.remove('hidden'); document.getElementById('resetDemoOtpValue').textContent = body.demoOtp; }
+  } catch(e){ err.textContent='Network error.'; }
+}
+
+function backToResetRequest(){
+  clearInterval(resetOtpTimerInterval); clearInterval(resetResendTimerInterval);
+  document.getElementById('resetOtpPanel').classList.add('hidden');
+  document.getElementById('resetRequestForm').classList.remove('hidden');
+}
+
+async function setNewPassword(){
+  const pwd = document.getElementById('newPassword').value;
+  const err = document.getElementById('setPasswordError');
+  const btn = document.getElementById('setPasswordBtn');
+  err.textContent=''; btn.disabled=true; btn.textContent='Saving…';
+  try {
+    const res = await fetch('/api/auth/reset-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:resetPendingEmail, otp:getResetOtpValue(), newPassword:pwd})});
+    const body = await res.json();
+    if (!res.ok){ err.textContent = body.error || 'Failed'; return; }
+    btn.textContent='✓ Updated!';
+    setTimeout(()=>{ window.location.href = '/login'; }, 1000);
+  } catch(e){ err.textContent='Network error.'; }
+  finally { if (btn.textContent !== '✓ Updated!') { btn.textContent='Set password'; btn.disabled=false; } }
+}
+</script>
+</body>
+</html>
