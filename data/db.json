@@ -1,6 +1,14 @@
 {
   "users": [
     {
+      "id": "1792000000001",
+      "name": "Heet Mewada",
+      "email": "heetmewada41@gmail.com",
+      "passwordHash": "$2a$10$fnMTm1Bn3pAYPdddNuRq.uRyvc9gpKc5IIWK5bZILI/3OiWWW5CUq",
+      "isVerified": true,
+      "createdAt": "2026-11-28T05:35:00.000Z"
+    },
+    {
       "id": "1785091279769",
       "name": "Test User",
       "email": "test@example.com",
